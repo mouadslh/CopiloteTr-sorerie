@@ -10,7 +10,8 @@ Vérifier les règles et comportements du Copilote.
 | test_simulation.py | Tests de simulation prévus |
 | test_extraction.py | Tests Pydantic et imports CSV/XLSX/UBL |
 | test_phase2.py | Tests du dépôt SQLite, des profils et des données Atlas |
-| test_atlas.py | Tests d'acceptation des échéances et amendes Atlas |
+| test_simulation.py | Tests de projection et scénarios de trésorerie |
+| test_atlas.py | Tests d'acceptation des échéances, amendes et scénarios Atlas |
 
 ## Entrées / Sorties
 Données de test fictives ; résultats pytest.
@@ -22,7 +23,7 @@ Montants calculés en Decimal. 2026-11-23.
 `pytest -q`
 
 ## État d’avancement
-- [x] Tests des phases 1 et 2 — 27 tests réussis le 2026-11-23
+- [x] Tests des phases 1 à 3 — 32 tests réussis le 2026-11-29
 
 ## Limites connues et prochaines étapes
-Simulation, actions et interface seront testées dans les phases suivantes.
+Actions, courriers et interface seront testés dans les phases suivantes.

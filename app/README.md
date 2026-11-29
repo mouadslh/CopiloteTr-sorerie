@@ -25,7 +25,7 @@ Code et noms de fichiers sans accents. 2026-11-23.
 `pytest -q`
 
 ## État d’avancement
-- [x] Phases 0 à 2 — modules legal, ingestion, db et payeurs initiaux — 2026-11-23
+- [x] Phases 0 à 3 — modules legal, ingestion, db, payeurs et simulation initiale — 2026-11-29
 
 ## Limites connues et prochaines étapes
-Simulation, recommandations, courriers, extraction PDF et interface restent à développer.
+Recommandations, courriers, extraction PDF et interface restent à développer.

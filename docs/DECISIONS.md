@@ -35,3 +35,9 @@
 - Contexte : le retard est defini comme date de paiement moins echeance legale.
 - Choix : conserver les retards negatifs lorsqu'un paiement intervient avant l'echeance ; les profils ne tronquent pas les paiements anticipes a zero.
 - Alternatives rejetees : borner tous les retards a zero, ce qui ferait perdre l'information de paiement anticipe.
+
+## 2026-11-29 — Solde minimum intrajournalier
+
+- Contexte : un decaissement et un encaissement peuvent survenir le meme jour ; le test Atlas doit faire ressortir le besoin temporaire de financement avant le reglement client.
+- Choix : appliquer les sorties avant les encaissements du jour et conserver pour chaque date le solde d'ouverture, le minimum intrajournalier et le solde de cloture. Le premier deficit se base sur le minimum intrajournalier.
+- Alternatives rejetees : compenser uniquement les flux journaliers nets, ce qui masquerait un creux de liquidite le jour d'une echeance.

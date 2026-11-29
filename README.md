@@ -33,13 +33,14 @@ La feuille de route prévoit ensuite une simulation de trésorerie sur 13 semain
 
 ## État d’avancement
 
-Les phases 0 à 2 sont réalisées :
+Les phases 0 à 3 sont réalisées :
 
 - **Phase 0 — Squelette et documentation :** structure du projet, configuration Python et documentation de suivi.
 - **Phase 1 — Moteur légal :** échéances, clauses hors plafond, mois de retard, amendes estimées et traces de paramètres.
 - **Phase 2 — Données et profils :** SQLite, audit, validation Pydantic, imports CSV/XLSX/UBL, profils payeurs et données fictives de démonstration.
+- **Phase 3 — Simulation :** projection quotidienne sur 13 semaines, avec scénarios optimiste, médian et pessimiste et détection du premier déficit et du point bas.
 
-Les phases restantes sont la simulation de trésorerie (phase 3), les recommandations et courriers (phase 4), l’extraction PDF et l’écran de validation (phase 5), puis le tableau de bord (phase 6). **L’interface Streamlit n’est donc pas encore disponible.** L’avancement détaillé se trouve dans [docs/PLAN.md](docs/PLAN.md).
+Les phases restantes sont les recommandations et courriers (phase 4), l’extraction PDF et l’écran de validation (phase 5), puis le tableau de bord (phase 6). **L’interface Streamlit n’est donc pas encore disponible.** L’avancement détaillé se trouve dans [docs/PLAN.md](docs/PLAN.md).
 
 ## Installation et vérifications
 
