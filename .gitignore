@@ -1,12 +1,16 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
+build/
 .pytest_cache/
 .ruff_cache/
 .venv/
 venv/
+frontend/node_modules/
+frontend/dist/
 sorties/*
 !sorties/README.md
 *.sqlite
 *.db
+data/tadbir/
 

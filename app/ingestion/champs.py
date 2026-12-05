@@ -69,3 +69,10 @@ class FluxPrevuEntree(BaseModel):
     libelle: str = Field(min_length=1, max_length=200)
     date_flux: date
     montant: Decimal
+
+    @field_validator("montant")
+    @classmethod
+    def valider_montant_fini(cls, valeur: Decimal) -> Decimal:
+        if not valeur.is_finite():
+            raise ValueError("Le montant du flux doit être un nombre fini.")
+        return valeur

@@ -1,90 +1,90 @@
-# Copilote de trésorerie pour PME marocaines
+# Tadbir — copilote de trésorerie pour PME marocaines
 
-## Présentation du projet
-
-Le Copilote de trésorerie est un prototype d’outil local destiné aux petites et moyennes entreprises marocaines. Il vise à aider une entreprise à comprendre quand ses factures devraient être payées, à repérer les retards récurrents de ses clients et, dans les prochaines phases, à anticiper les périodes où sa trésorerie pourrait devenir insuffisante.
-
-Le projet est conçu pour traiter les données sur la machine de l’entreprise : il n’utilise pas de modèle d’intelligence artificielle ni d’API externe à l’exécution. Ses calculs s’appuient sur des règles explicites et des paramètres modifiables.
+Tadbir aide une PME à suivre ses factures et paiements, estimer les retards clients et anticiper son solde de trésorerie sur 13 semaines. Le nom signifie « organisation / gestion » ; l’application rend les données plus lisibles pour préparer les décisions du dirigeant.
 
 ## Problématique
 
-Une entreprise peut être rentable tout en manquant temporairement de liquidités. Elle doit payer ses fournisseurs, ses salaires et ses autres dépenses à des dates précises, tandis que les règlements de ses clients peuvent arriver en retard. Quand les factures, les dates de paiement et les dépenses prévues sont suivies séparément, il devient difficile de voir assez tôt l’ampleur d’un décalage de trésorerie et de décider quel client relancer en premier.
+Une entreprise peut vendre et rester rentable tout en manquant de liquidités au mauvais moment. Les échéances clients, les retards et les dépenses prévues sont souvent suivis dans plusieurs fichiers. Cette dispersion rend difficile la détection précoce d’un déficit et la priorisation des relances.
 
-Le projet s’attaque à trois difficultés liées :
+## Solution
 
-- suivre les échéances de paiement et repérer les clauses de délai qui dépassent les paramètres configurés ;
-- mesurer le comportement de paiement à partir de l’historique de chaque client ;
-- réunir les informations nécessaires pour prévoir les encaissements et décaissements à venir.
+Tadbir rassemble les données de facturation et les mouvements prévus, calcule des échéances et profils de paiement par règles déterministes, puis présente trois projections quotidiennes (optimiste, médiane, pessimiste) sur 13 semaines. Des règles explicites signalent les situations à examiner. Les courriers sont des brouillons à vérifier par une personne ; l’application ne les envoie pas.
 
-## Solution proposée
+## Fonctionnement technique
 
-Le Copilote rassemble les factures, paiements et flux prévus dans un outil unique. Il calcule des échéances et des retards estimés, garde une trace des paramètres utilisés et construit un profil simple de comportement de paiement pour chaque client.
+- **Interface :** application monopage React 19 + Vite, en français, responsive, avec identité visuelle vert pistache et animations discrètes.
+- **Serveur :** API JSON Flask. Le navigateur appelle l’API en same-origin et le serveur sert le bundle construit dans `frontend/dist`.
+- **Accès :** un administrateur de plateforme crée les comptes des PME. Les utilisateurs PME doivent changer leur mot de passe provisoire à leur première connexion. Les mots de passe sont hachés ; les sessions utilisent un cookie HttpOnly et les écritures sont protégées par jeton CSRF.
+- **Cloisonnement :** registre des identités partagé, mais base SQLite distincte par PME. Les autorisations sont revérifiées côté serveur à chaque requête.
+- **Moteur :** calculs Python et paramètres légaux versionnés en YAML ; montants décimaux pour éviter les arrondis binaires.
+- **Parcours PME :** gestion des clients et factures, paiements partiels ou complets, solde bancaire actuel, flux entrants/sortants prévus et vue d’ensemble actualisée. Les paiements cumulés ne peuvent dépasser le TTC ; seul le reste dû alimente les prévisions.
+- **Imports, exports et sauvegardes :** CSV, XLSX, UBL et factures PDF avec prévisualisation et validation humaine. Les PDF scannés passent par OCR local si Tesseract et le paquet optionnel sont présents. Depuis Importer, une PME peut télécharger ses factures CSV, un export JSON et une sauvegarde ZIP de sa base dédiée.
+- **Récurrences et corrections :** les flux hebdomadaires, mensuels ou annuels génèrent jusqu’à 36 occurrences planifiées. Factures et flux peuvent être corrigés ; les paiements peuvent être corrigés par remplacement. Factures, paiements et flux peuvent être annulés avec motif sans suppression physique, avec recalcul des projections et journal d’audit.
+- **Invitations et récupération de compte :** l’administrateur crée un compte PME avec un accès temporaire à changer à la première connexion. Les invitations et liens de récupération sont envoyés lorsque le relais SMTP est configuré ; un lien d’invitation expire après 48 heures, un lien de récupération après 30 minutes, et chacun ne s’utilise qu’une fois.
+- **Recommandations et courriers :** actions classées par règles explicites ; trois modèles de courrier exportés en brouillons PDF. Le montant restant dû est utilisé ; le PDF rappelle qu’il doit être relu. Aucun courrier n’est envoyé automatiquement.
+- **Assistant IA :** API OpenRouter, modèle léger gratuit `liquid/lfm-3-1.7b:free` par défaut (configurable). Il explique les indicateurs de l’espace PME et les recommandations déterministes en lecture seule. Il ne modifie pas les données et ne remplace pas une vérification humaine. Un résumé financier est transmis au fournisseur cloud ; les informations du modèle indiquent que les prompts peuvent être conservés et utilisés pour entraîner les modèles Liquid.
+- **Interactions et historique :** scénarios et horizons de projection sélectionnables, graphique animé dont les points ouvrent le détail d’une journée, cartes et lignes ouvrant leurs chiffres associés, fenêtres modales au-dessus de la page et historique d’activité séparé par PME. Les priorités produit se discutent dans le chat ; aucune page « À compléter » n’est imposée dans l’interface.
 
-La feuille de route prévoit ensuite une simulation de trésorerie sur 13 semaines, des actions à prioriser et des modèles de courriers de relance. Ces propositions resteront vérifiables par une personne : le logiciel ne doit pas envoyer automatiquement de courriers ni remplacer la décision du dirigeant.
+## Démarrage local
 
-## Fonctionnement prévu
-
-1. **Importer les données** depuis des fichiers CSV, Excel XLSX ou des factures XML au format UBL.
-2. **Valider les informations** : format de l’ICE, montants, dates et cohérence entre HT, TVA et TTC.
-3. **Enregistrer les données** dans une base SQLite locale et conserver un journal des changements de factures et de paramètres.
-4. **Calculer les échéances et retards estimés** à l’aide de règles déterministes et de paramètres versionnés en YAML.
-5. **Établir un profil client** à partir des paiements passés ; lorsqu’il y a moins de cinq paiements, signaler que l’historique est insuffisant et utiliser une valeur sectorielle fournie.
-6. **Dans les prochaines phases**, simuler les soldes jour par jour sur 13 semaines, comparer plusieurs scénarios et préparer des actions ou des brouillons de relance.
-
-## État d’avancement
-
-Les phases 0 à 3 sont réalisées :
-
-- **Phase 0 — Squelette et documentation :** structure du projet, configuration Python et documentation de suivi.
-- **Phase 1 — Moteur légal :** échéances, clauses hors plafond, mois de retard, amendes estimées et traces de paramètres.
-- **Phase 2 — Données et profils :** SQLite, audit, validation Pydantic, imports CSV/XLSX/UBL, profils payeurs et données fictives de démonstration.
-- **Phase 3 — Simulation :** projection quotidienne sur 13 semaines, avec scénarios optimiste, médian et pessimiste et détection du premier déficit et du point bas.
-
-Les phases restantes sont les recommandations et courriers (phase 4), l’extraction PDF et l’écran de validation (phase 5), puis le tableau de bord (phase 6). **L’interface Streamlit n’est donc pas encore disponible.** L’avancement détaillé se trouve dans [docs/PLAN.md](docs/PLAN.md).
-
-## Installation et vérifications
-
-Python 3.11 ou une version plus récente est requis. Depuis la racine du projet :
+Prérequis : Python 3.11+, Node.js 18+.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e .
+pip install -e '.[dev]'
+cd frontend
+npm install
+npm run build
+cd ..
+flask --app app.web.app:create_app init-admin
+flask --app app.web.app:create_app run --host 127.0.0.1 --port 5000
 ```
 
-Générer le jeu fictif et lancer les vérifications :
+Ouvrir `http://127.0.0.1:5000`. La commande `init-admin` demande le nom, l’adresse e-mail et un mot de passe initial ; elle ne peut créer qu’un seul administrateur initial. Les données réelles locales sont écrites sous `data/tadbir/` (ignoré par Git). Pour développer l’interface avec rechargement à chaud, lancer dans deux terminaux : `flask --app app.web.app:create_app run --port 5000` à la racine et `npm run dev` depuis `frontend/` ; Vite relaie `/api` vers Flask.
+
+Pour créer le compte PME d’exemple dans une base séparée, utiliser `flask --app app.web.app:create_app seed-pme-marocaine`. La commande affiche un mot de passe temporaire une seule fois ; le premier accès impose son changement. Le jeu est signalé dans l’interface comme fictif. Il comprend des factures ouvertes, soldées et partiellement réglées, des flux prévisionnels et des recommandations de relance.
+
+Pour activer l’assistant, créer une clé sur [OpenRouter](https://openrouter.ai/keys) et la définir avec `OPENROUTER_API_KEY` dans le terminal qui lance Flask, ou la conserver dans `data/tadbir/.openrouter_api_key` (fichier local ignoré par Git, permissions restreintes). La variable d’environnement est prioritaire. Le modèle par défaut `liquid/lfm-3-1.7b:free` est un modèle compact de 1,7 milliard de paramètres proposé gratuitement sur OpenRouter ; les modèles gratuits ont des quotas de requêtes. Le fournisseur se configure avec `TADBIR_AI_PROVIDER` (OpenRouter par défaut), le modèle avec `TADBIR_AI_MODEL` et l’endpoint avec `TADBIR_AI_BASE_URL`. Les appels transmettent les résumés financiers au fournisseur cloud.
+
+## Vérifications
 
 ```bash
-python3 data/generer_demo.py
 pytest -q
 ruff check .
+cd frontend && npm run build
 ```
 
-Le jeu « Menuiserie Atlas » est entièrement fictif. Son scénario comporte 18 factures, 15 paiements et 2 flux prévus ; deux lignes supplémentaires volontairement invalides servent à vérifier les contrôles d’import. Le générateur utilise une graine fixe pour produire des résultats reproductibles.
+## Données de démonstration
 
-## Paramètres et limites d’interprétation
+Le générateur `data/generer_demo.py` crée un jeu fictif pour le moteur et ses tests. La commande `seed-pme-marocaine` crée explicitement un compte et des données fictives dans l’espace privé Atlas Menuiserie SARL. Les deux jeux sont distincts des autres entreprises. Ne présentez pas ces factures synthétiques comme des pièces comptables réelles et ne placez aucune vraie donnée client dans le dépôt.
 
-Les paramètres du moteur sont dans [app/legal/parametres.yaml](app/legal/parametres.yaml). Les dates de départ, plafonds, taux et méthodes de calcul sont les hypothèses adoptées pour le prototype et consignées dans [docs/A_VALIDER.md](docs/A_VALIDER.md). Leur adoption permet de développer et tester le logiciel ; elle ne constitue pas une vérification indépendante du droit applicable.
+## État et limites
 
-Les échéances et amendes produites sont des **estimations**, pas un conseil juridique ou fiscal. Les résultats et les éventuels courriers devront être vérifiés par une personne compétente avant tout usage réel. Le jeu de démonstration ne contient aucune donnée de client réelle.
+Les phases moteur 0 à 6 et le parcours web Tadbir sont reliés : administration des PME, espaces isolés, clients, factures, paiements, flux prévus, projections, imports avec confirmation, recommandations et brouillons de courrier PDF.
+
+Le périmètre fonctionnel local est relié. La mise en production publique demande encore une configuration d’hébergement : HTTPS, clé de session gérée par l’hébergeur, sauvegarde/restauration, supervision et revue de sécurité. Le serveur intégré de Flask sert au développement ; le projet inclut Waitress pour le déploiement WSGI derrière un proxy HTTPS.
+
+Les paramètres et hypothèses métier sont documentés dans [docs/A_VALIDER.md](docs/A_VALIDER.md). Les estimations ne constituent pas un avis juridique ou fiscal.
 
 ## Architecture du dépôt
 
 | Dossier | Rôle |
 |---|---|
-| [app/legal](app/legal/README.md) | Calculs déterministes et paramètres légaux versionnés |
-| [app/ingestion](app/ingestion/README.md) | Validation des données et imports CSV/XLSX/UBL |
-| [app/db](app/db/README.md) | Stockage SQLite et audit |
-| [app/payeurs](app/payeurs/README.md) | Profils et retards historiques des clients |
-| [app/simulation](app/simulation/README.md) | Module prévu pour les projections de trésorerie |
-| [app/actions](app/actions/README.md) | Module prévu pour les actions prioritaires |
-| [app/courriers](app/courriers/README.md) | Module prévu pour les brouillons de relance |
-| [app/ui](app/ui/README.md) | Interface Streamlit prévue |
-| [data](data/README.md) | Générateur et données fictives de démonstration |
+| [app/legal](app/legal/README.md) | Moteur de règles et paramètres versionnés |
+| [app/ingestion](app/ingestion/README.md) | Validation, imports CSV/XLSX/UBL et extraction PDF |
+| [app/db](app/db/README.md) | Dépôt SQLite et journaux métier |
+| [app/payeurs](app/payeurs/README.md) | Profils historiques des payeurs |
+| [app/simulation](app/simulation/README.md) | Projections de trésorerie sur 13 semaines |
+| [app/actions](app/actions/README.md) | Recommandations explicables |
+| [app/courriers](app/courriers/README.md) | Modèles de relance et génération PDF |
+| [app/web](app/web/README.md) | API, accès et cloisonnement par PME |
+| [app/ui](app/ui/README.md) | Utilitaires d’export XLSX |
+| [frontend](frontend/README.md) | Interface React Tadbir |
+| [data](data/README.md) | Générateur des données fictives |
 | [tests](tests/README.md) | Tests automatisés |
-| [docs](docs/README.md) | Plan, journal, décisions, glossaire et architecture |
-| [sorties](sorties/README.md) | Destination prévue des exports |
+| [docs](docs/README.md) | Plan, décisions et journal du projet |
 
-## Résumé pour la présentation
+## Présentation courte
 
-> Le Copilote de trésorerie est un prototype local pour PME marocaines. Il centralise les factures, les paiements et les dépenses prévues, estime les échéances et les retards, et décrit les habitudes de règlement des clients. Son objectif final est d’aider l’entreprise à prévoir ses besoins de liquidités sur 13 semaines et à préparer des relances. Les calculs sont déterministes, les paramètres sont traçables et les données de démonstration sont fictives.
+> Tadbir aide les PME marocaines à anticiper leur trésorerie. La plateforme centralise les données de factures, estime les habitudes de paiement et simule plusieurs trajectoires sur 13 semaines. Un administrateur crée un espace distinct pour chaque PME ; les dirigeants consultent leurs indicateurs et préparent leurs actions dans une interface web simple. Les calculs sont explicables et les décisions restent humaines.

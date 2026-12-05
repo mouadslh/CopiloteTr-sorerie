@@ -26,9 +26,11 @@ def test_depot_creation_audit_et_dates_coherentes(tmp_path: Path) -> None:
             }
         )
         depot.ajouter_facture(facture)
+        assert depot.lister_factures()[0].numero == "DB-1"
         depot.ajouter_paiement(
             PaiementEntree(numero_facture="DB-1", date_paiement=date(2026, 2, 1), montant="120")
         )
+        assert depot.lister_paiements()[0].numero_facture == "DB-1"
         with pytest.raises(ValueError, match="preceder"):
             depot.ajouter_paiement(
                 PaiementEntree(numero_facture="DB-1", date_paiement=date(2025, 12, 31), montant="120")

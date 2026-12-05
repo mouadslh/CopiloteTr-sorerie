@@ -1,31 +1,32 @@
 # app
 
 ## But
-Regrouper les modules applicatifs du Copilote de trésorerie.
+Regrouper le moteur métier Python et le serveur web de Tadbir.
 
 ## Contenu
-| Fichier | Rôle |
+| Dossier | Rôle |
 |---|---|
-| legal/ | Calculs légaux déterministes |
-| ingestion/ | Import des documents |
-| payeurs/ | Profils payeurs |
+| legal/ | Règles déterministes et paramètres versionnés |
+| ingestion/ | Validation et import de documents |
+| payeurs/ | Profils de paiement |
 | simulation/ | Prévisions de trésorerie |
-| actions/ | Actions proposées |
-| courriers/ | Modèles et rendus |
-| db/ | Persistance SQLite |
-| ui/ | Interface Streamlit |
+| actions/ | Recommandations métier |
+| courriers/ | Modèles de relance et PDF |
+| db/ | Schéma et dépôts SQLite |
+| web/ | API Flask, authentification et stockage cloisonné par PME |
+| ui/ | Utilitaire d'export XLSX ; interface React dans `frontend/` |
 
 ## Entrées / Sorties
-Modules Python locaux ; aucune requête réseau à l’exécution.
+Le moteur et les données restent locaux ; le navigateur communique avec l'API JSON du serveur Tadbir.
 
 ## Règles et décisions
-Code et noms de fichiers sans accents. 2026-11-23.
+Code et noms de fichiers sans accents. Les autorisations sont appliquées par l'API, pas par l'interface seule. 2026-11-29.
 
 ## Comment tester
 `pytest -q`
 
 ## État d’avancement
-- [x] Phases 0 à 3 — modules legal, ingestion, db, payeurs et simulation initiale — 2026-11-29
+- [x] Moteur des phases 0 à 6 et première interface Tadbir — 2026-11-29
 
 ## Limites connues et prochaines étapes
-Recommandations, courriers, extraction PDF et interface restent à développer.
+L'intégration web des paiements, des imports, des validations PDF, des actions et des courriers reste à réaliser.

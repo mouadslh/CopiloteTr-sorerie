@@ -33,11 +33,29 @@ CREATE TABLE IF NOT EXISTS paiement (
     montant TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS annulation_paiement (
+    paiement_id INTEGER PRIMARY KEY REFERENCES paiement(id),
+    motif TEXT NOT NULL,
+    annule_le TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS annulation_facture (
+    facture_numero TEXT PRIMARY KEY REFERENCES facture(numero),
+    motif TEXT NOT NULL,
+    annule_le TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS flux_prevu (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     libelle TEXT NOT NULL,
     date_flux TEXT NOT NULL,
     montant TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS annulation_flux (
+    flux_id INTEGER PRIMARY KEY REFERENCES flux_prevu(id),
+    motif TEXT NOT NULL,
+    annule_le TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS parametre_legal (

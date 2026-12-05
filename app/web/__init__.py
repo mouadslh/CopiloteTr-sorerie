@@ -1,0 +1,1 @@
+"""Application web Tadbir."""

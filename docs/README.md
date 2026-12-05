@@ -14,7 +14,7 @@ Centraliser le plan, les décisions, le journal, l’architecture et les points 
 | ARCHITECTURE.md | Modules et flux |
 
 ## Entrées / Sorties
-Documentation Markdown ; aucune donnée personnelle. PLAN, JOURNAL, DECISIONS et A_VALIDER couvrent maintenant les phases 0 à 3.
+Documentation Markdown ; aucune donnée personnelle. PLAN et JOURNAL couvrent les six phases du MVP ; DECISIONS et A_VALIDER documentent les paramètres et hypothèses.
 
 ## Règles et décisions
 Les hypothèses issues du prompt sont consignées et restent à confirmer. Mise à jour : 2026-11-23.
@@ -23,7 +23,7 @@ Les hypothèses issues du prompt sont consignées et restent à confirmer. Mise 
 Aucun test automatisé.
 
 ## État d’avancement
-- [x] Mis à jour après la phase 3 — 2026-11-29
+- [x] Mis à jour après les phases 4 à 6 — 2026-11-29
 
 ## Limites connues et prochaines étapes
 Les règles légales sont des hypothèses de cadrage, pas une validation juridique.

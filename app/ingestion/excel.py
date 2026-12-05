@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
 from zipfile import ZipFile
@@ -19,6 +20,34 @@ _NS = {
     "rel": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
     "pkg": "http://schemas.openxmlformats.org/package/2006/relationships",
 }
+_CHAMPS_DATE = {"date_facture", "date_paiement", "date_flux"}
+
+
+def _classeur_epoch_1904(chemin: Path) -> bool:
+    """Retourne si le classeur utilise l'epoch Excel 1904."""
+    with ZipFile(chemin) as archive:
+        racine = ET.fromstring(archive.read("xl/workbook.xml"))
+    proprietes = racine.find("main:workbookPr", _NS)
+    return bool(
+        proprietes is not None
+        and proprietes.attrib.get("date1904", "").lower() in {"1", "true"}
+    )
+
+
+def _normaliser_date_excel(valeur: Any, *, epoch_1904: bool = False) -> Any:
+    """Convertit une date Excel numerique en date ISO avant validation."""
+    if not isinstance(valeur, str):
+        return valeur
+    texte = valeur.strip()
+    if not re.fullmatch(r"\d+(?:\.0+)?", texte):
+        return valeur
+    serie = int(float(texte))
+    if epoch_1904:
+        jour = date(1904, 1, 1) + timedelta(days=serie)
+    else:
+        origine = date(1899, 12, 31) if serie < 60 else date(1899, 12, 30)
+        jour = origine + timedelta(days=serie)
+    return jour.isoformat()
 
 
 def _colonne_index(reference: str) -> int:
@@ -138,6 +167,8 @@ def importer_modeles(
 ) -> list[M]:
     """Importe un modele Pydantic depuis un tableau avec alias configurables."""
     tableau = lire_tableau(chemin, feuille=feuille)
+    fichier = Path(chemin)
+    epoch_1904 = fichier.suffix.lower() == ".xlsx" and _classeur_epoch_1904(fichier)
     mappage: dict[str, str] = mappage_colonnes or {}
     resultats: list[M] = []
     for ligne in tableau.to_dict(orient="records"):
@@ -146,5 +177,9 @@ def importer_modeles(
             for champ in modele.model_fields
             if (colonne := mappage.get(champ, champ)) in ligne
         }
+        for champ in _CHAMPS_DATE.intersection(normalisee):
+            normalisee[champ] = _normaliser_date_excel(
+                normalisee[champ], epoch_1904=epoch_1904
+            )
         resultats.append(modele.model_validate(normalisee))
     return resultats

@@ -33,6 +33,7 @@ def construire_flux_factures(
     parametres: ParametresLegaux,
     retards_jours: dict[str, int],
     *,
+    date_debut: date | None = None,
     dates_paiement_forcees: dict[str, date] | None = None,
 ) -> list[FluxTresorerie]:
     """Projette chaque facture impayee a echeance legale plus retard client."""
@@ -50,6 +51,8 @@ def construire_flux_factures(
             facture.numero,
             echeance + timedelta(days=retards_jours.get(facture.client_ice, 0)),
         )
+        if date_debut is not None:
+            date_encaissement = max(date_debut, date_encaissement)
         resultats.append(
             FluxTresorerie(
                 date_encaissement,
@@ -134,12 +137,14 @@ def construire_scenarios(
         mouvements = [
             FluxTresorerie(flux.date_flux, flux.montant, flux.libelle, ordre=0)
             for flux in flux_prevus
+            if flux.date_flux >= date_debut
         ]
         mouvements.extend(
             construire_flux_factures(
                 factures,
                 parametres,
                 retards,
+                date_debut=date_debut,
                 dates_paiement_forcees=(dates_paiement_forcees if nom == "pessimiste" else None),
             )
         )

@@ -7,7 +7,7 @@ Gérer le stockage SQLite local.
 | Fichier | Rôle |
 |---|---|
 | schema.sql | Tables SQLite de l'application |
-| depot.py | Dépôt SQLite avec requêtes paramétrées et audit |
+| depot.py | Dépôt SQLite avec requêtes paramétrées, lecture locale et audit |
 
 ## Entrées / Sorties
 Modèles validés vers une base SQLite locale ; montants stockés en texte décimal pour préserver leur précision.
@@ -22,4 +22,4 @@ SQLite via bibliothèque standard. Les créations/modifications de factures et d
 - [x] Schéma et dépôt SQLite implémentés — 2026-11-23
 
 ## Limites connues et prochaines étapes
-Pas encore de migration de schéma ; le prototype utilise `CREATE TABLE IF NOT EXISTS`.
+Pas encore de migration de schéma ; le prototype utilise `CREATE TABLE IF NOT EXISTS`. Le tableau de bord lit les factures, paiements et flux de la base après validation des imports.

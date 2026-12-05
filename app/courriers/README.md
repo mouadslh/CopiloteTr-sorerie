@@ -6,20 +6,20 @@ Rendre des courriers de relance à partir de modèles fixes.
 ## Contenu
 | Fichier | Rôle |
 |---|---|
-| rendu.py | Rendu et export prévus |
-| modeles/ | Modèles Jinja2 prévus |
+| rendu.py | Rendu Jinja2 contrôlé et génération PDF locale |
+| modeles/ | Trois modèles fixes de courrier |
 
 ## Entrées / Sorties
-Variables structurées vers brouillons de courrier.
+Client, numéro, montant, échéance, retard et amende estimée vers texte et PDF brouillon.
 
 ## Règles et décisions
-Les courriers porteront la mention d’estimation et devront être relus. 2026-11-23.
+Modèles statiques uniquement, avec avertissement d'estimation et demande de relecture juridique/comptable avant production. 2026-11-29.
 
 ## Comment tester
 `pytest -q`
 
 ## État d’avancement
-- [x] README de squelette créé — 2026-11-23
+- [x] Rendu des trois modèles et export PDF — 2026-11-29
 
 ## Limites connues et prochaines étapes
-Module non implémenté.
+Les PDF peuvent être générés depuis les écrans Factures ou Recommandations. Ce sont des brouillons à faire relire ; aucun envoi ou texte libre n'est généré.

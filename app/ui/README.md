@@ -1,24 +1,24 @@
 # ui
 
 ## But
-Fournir l’interface française du Copilote.
+Fournir des utilitaires Python partagés par l'interface web Tadbir.
 
 ## Contenu
 | Fichier | Rôle |
 |---|---|
-| tableau_de_bord.py | Application Streamlit prévue |
+| export.py | Générateur XLSX local sans moteur de tableur facultatif |
 
 ## Entrées / Sorties
-Données locales vers vues et interactions de validation.
+Objets de scénario Python vers classeur XLSX.
 
 ## Règles et décisions
-Afficher l’avertissement « estimation / brouillon, pas un conseil juridique ou fiscal ». 2026-11-23.
+Les montants du classeur sont exportés sous forme de cellules numériques, sans dépendance openpyxl. Le frontend est écrit en React dans `frontend/`. 2026-11-29.
 
 ## Comment tester
-`streamlit run app/ui/tableau_de_bord.py`
+`pytest -q tests/test_dashboard_export.py`
 
 ## État d’avancement
-- [x] README de squelette créé — 2026-11-23
+- [x] Utilitaire d'export XLSX conservé — 2026-11-29
 
 ## Limites connues et prochaines étapes
-Interface prévue en phase 6.
+Le tableau de bord et l'administration d'entreprise sont fournis par le frontend React et l'API Flask, hors de ce dossier d'utilitaires.

@@ -41,3 +41,27 @@
 - Contexte : un decaissement et un encaissement peuvent survenir le meme jour ; le test Atlas doit faire ressortir le besoin temporaire de financement avant le reglement client.
 - Choix : appliquer les sorties avant les encaissements du jour et conserver pour chaque date le solde d'ouverture, le minimum intrajournalier et le solde de cloture. Le premier deficit se base sur le minimum intrajournalier.
 - Alternatives rejetees : compenser uniquement les flux journaliers nets, ce qui masquerait un creux de liquidite le jour d'une echeance.
+
+## 2026-11-29 — Courriers statiques
+
+- Contexte : les relances doivent être déterministes et ne pas contenir de texte libre généré.
+- Choix : trois modèles Jinja2 fixes ; le rendu exige les variables prévues et ajoute systématiquement une mention d'estimation et de relecture avant export PDF.
+- Alternatives rejetées : rédaction automatique libre ou envoi direct au client.
+
+## 2026-11-29 — Lecture et validation humaine des PDF
+
+- Contexte : l'extraction automatique peut fournir des champs erronés ou incomplets.
+- Choix : extraire uniquement des candidats et des scores de confiance ; l'écran permet de corriger les champs et demande une confirmation explicite avant l'insertion dans SQLite. OCR reste optionnel.
+- Alternatives rejetées : faire entrer automatiquement une facture extraite dans les calculs.
+
+## 2026-11-29 — Export Excel sans moteur ajouté
+
+- Contexte : l'export XLSX est demandé mais `openpyxl` n'est pas une dépendance autorisée du MVP.
+- Choix : générer un classeur XLSX minimal avec `zipfile` et XML standard ; les montants restent des cellules numériques dans le classeur.
+- Alternatives rejetées : ajout d'une dépendance ou export CSV présenté comme un fichier Excel.
+
+## 2026-11-29 — Données de démonstration locales
+
+- Contexte : fournir un tableau de bord immédiatement présentable sans compte ni API.
+- Choix initial : le prototype chargeait le jeu fictif Atlas en local pour la démonstration. Ce comportement est remplacé dans Tadbir : une PME créée par l'administrateur commence avec une base métier vide, isolée des autres entreprises. Atlas sert aux tests et démonstrations du moteur, pas à initialiser une vraie PME.
+- Alternatives rejetées : dépendre d'un service distant ou recalculer le tableau de bord uniquement depuis des fichiers de démonstration après validation d'une facture.

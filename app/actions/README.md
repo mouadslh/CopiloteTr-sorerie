@@ -6,19 +6,19 @@ Prioriser des actions déterministes liées aux retards et aux prévisions.
 ## Contenu
 | Fichier | Rôle |
 |---|---|
-| regles.py | Règles d’action prévues |
+| regles.py | Recommandations déterministes de relance, appel, report, alerte clause et financement |
 
 ## Entrées / Sorties
-État local des factures et simulations vers des propositions d’action.
+Factures ouvertes, flux et projection vers des actions classées par priorité et impact estimé.
 
 ## Règles et décisions
-Implémentation prévue en phase 4. 2026-11-23.
+Les délais de relance sont amiable jusqu'à 15 jours, ferme de 16 à 30 jours, puis brouillon de mise en demeure à préparer. Le trou persistant est signalé à partir de 7 jours négatifs. 2026-11-29.
 
 ## Comment tester
 `pytest -q`
 
 ## État d’avancement
-- [x] README de squelette créé — 2026-11-23
+- [x] Règles d'action déterministes implémentées — 2026-11-29
 
 ## Limites connues et prochaines étapes
-Module non implémenté.
+Les recommandations sont consultables dans l'espace PME Tadbir. Les seuils sont des conventions du prototype et restent paramétrables dans le code jusqu'à une évolution métier dédiée.
