@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 from werkzeug.security import check_password_hash, generate_password_hash
+from app.db.connexion import connecter
 
 IDENTITY_SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -51,6 +51,16 @@ CREATE TABLE IF NOT EXISTS registry_audit (
     details TEXT NOT NULL DEFAULT '{}',
     cree_le TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS demandes_demo (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nom TEXT NOT NULL,
+    email TEXT NOT NULL,
+    entreprise TEXT NOT NULL,
+    telephone TEXT NOT NULL DEFAULT '',
+    offre TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    cree_le TEXT NOT NULL
+);
 """
 
 TENANT_SCHEMA = """
@@ -73,26 +83,27 @@ def _maintenant() -> str:
 class RegistreIdentite:
     """Stocke comptes, entreprises clientes et chemins de bases isolees."""
 
-    def __init__(self, dossier: str | Path) -> None:
+    def __init__(self, dossier: str | Path, database_url: str | None = None) -> None:
         self.dossier = Path(dossier).expanduser().resolve()
         self.bases_entreprises = self.dossier / "entreprises"
         self.dossier.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.bases_entreprises.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.bases_entreprises.chmod(0o700)
+        self.database_url = database_url or ""
+        self.postgres = self.database_url.startswith(("postgres://", "postgresql://"))
+        if not self.postgres:
+            self.bases_entreprises.mkdir(parents=True, exist_ok=True, mode=0o700)
+            self.bases_entreprises.chmod(0o700)
         self.chemin = self.dossier / "identites.sqlite"
 
-    def connecter(self) -> sqlite3.Connection:
+    def connecter(self, schema: str = "public") -> Any:
         """Ouvre une connexion courte au registre."""
-        connexion = sqlite3.connect(self.chemin, timeout=10)
-        connexion.row_factory = sqlite3.Row
-        connexion.execute("PRAGMA foreign_keys = ON")
-        return connexion
+        return connecter(self.database_url if self.postgres else self.chemin, schema)
 
     def initialiser(self) -> None:
         """Cree le registre et restreint les permissions du fichier."""
         with self.connecter() as connexion:
             connexion.executescript(IDENTITY_SCHEMA)
-        self.chemin.chmod(0o600)
+        if not self.postgres:
+            self.chemin.chmod(0o600)
 
     def nombre_superadmins(self) -> int:
         """Compte les administrateurs de plateforme actifs."""
@@ -133,11 +144,19 @@ class RegistreIdentite:
         """Cree une PME, son premier compte et une base de donnees privee."""
         tenant_id = str(uuid4())
         compte_id = str(uuid4())
-        base_tenant = self.chemin_base_tenant(tenant_id)
+        schema_tenant = self.schema_tenant(tenant_id)
+        base_tenant = self.chemin_base_tenant(tenant_id) if not self.postgres else None
         maintenant = _maintenant()
-        base_tenant.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         try:
-            with sqlite3.connect(base_tenant) as entreprise_db:
+            if self.postgres:
+                with self.connecter() as connexion:
+                    connexion.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema_tenant}"')
+                entreprise_db = self.connecter(schema_tenant)
+            else:
+                assert base_tenant is not None
+                base_tenant.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                entreprise_db = connecter(base_tenant)
+            with entreprise_db:
                 entreprise_db.executescript(TENANT_SCHEMA)
                 with (Path(__file__).parents[1] / "db" / "schema.sql").open(encoding="utf-8") as schema:
                     entreprise_db.executescript(schema.read())
@@ -145,7 +164,8 @@ class RegistreIdentite:
                     "INSERT INTO entreprise(id, nom, ville, date_reference, solde_initial) VALUES (1, ?, ?, ?, '0.00')",
                     (nom.strip(), ville.strip(), datetime.now(UTC).date().isoformat()),
                 )
-            base_tenant.chmod(0o600)
+            if base_tenant is not None:
+                base_tenant.chmod(0o600)
             with self.connecter() as connexion:
                 connexion.execute(
                     "INSERT INTO tenant(id, nom, ice, ville, cree_le) VALUES (?, ?, ?, ?, ?)",
@@ -172,7 +192,8 @@ class RegistreIdentite:
                     {"nom": nom.strip(), "ice": ice, "compte_admin": email_admin.casefold()},
                 )
         except Exception:
-            base_tenant.unlink(missing_ok=True)
+            if base_tenant is not None:
+                base_tenant.unlink(missing_ok=True)
             raise
         return tenant_id
 
@@ -183,6 +204,12 @@ class RegistreIdentite:
         if chemin.parent != self.bases_entreprises.resolve():
             raise ValueError("Identifiant d'entreprise invalide.")
         return chemin
+
+    @staticmethod
+    def schema_tenant(tenant_id: str) -> str:
+        """Construit un nom de schéma sûr à partir d'un UUID validé."""
+        identifiant = UUID(tenant_id).hex
+        return f"tadbir_{identifiant}"
 
     def obtenir_compte(self, identifiant: str) -> dict[str, Any] | None:
         """Retourne un compte par son identifiant interne."""
@@ -299,9 +326,20 @@ class RegistreIdentite:
                 {"active": active},
             )
 
+    def enregistrer_demande_demo(
+        self, *, nom: str, email: str, entreprise: str, telephone: str,
+        offre: str, message: str, cree_le: str,
+    ) -> None:
+        """Enregistre une demande de démonstration dans le registre central."""
+        with self.connecter() as connexion:
+            connexion.execute(
+                "INSERT INTO demandes_demo(nom,email,entreprise,telephone,offre,message,cree_le) VALUES (?,?,?,?,?,?,?)",
+                (nom, email, entreprise, telephone, offre, message, cree_le),
+            )
+
     @staticmethod
     def _audit(
-        connexion: sqlite3.Connection,
+        connexion: Any,
         acteur_id: str | None,
         action: str,
         cible_id: str | None,

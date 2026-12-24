@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import sqlite3
+from typing import TYPE_CHECKING
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -11,18 +11,29 @@ from typing import Any, Self
 
 from app.ingestion.champs import FactureEntree, FluxPrevuEntree, PaiementEntree
 from app.legal.moteur import ParametresLegaux
+from app.db.connexion import connecter
+
+if TYPE_CHECKING:
+    from app.web.store import RegistreIdentite
 
 
 class DepotSQLite:
     """Acces simple et transactionnel a la base locale."""
 
-    def __init__(self, chemin: str | Path) -> None:
-        self.chemin = Path(chemin)
-        if str(self.chemin) != ":memory:":
-            self.chemin.parent.mkdir(parents=True, exist_ok=True)
-        self.connexion = sqlite3.connect(str(self.chemin))
-        self.connexion.row_factory = sqlite3.Row
-        self.connexion.execute("PRAGMA foreign_keys = ON")
+    def __init__(self, chemin: str | Path | RegistreIdentite, tenant_id: str | None = None) -> None:
+        if hasattr(chemin, "connecter") and tenant_id is not None:
+            registre = chemin
+            if registre.postgres:
+                self.chemin = Path(":postgres:")
+                self.connexion = registre.connecter(registre.schema_tenant(tenant_id))
+            else:
+                self.chemin = registre.chemin_base_tenant(tenant_id)
+                self.connexion = connecter(self.chemin)
+        else:
+            self.chemin = Path(chemin)
+            if str(self.chemin) != ":memory:":
+                self.chemin.parent.mkdir(parents=True, exist_ok=True)
+            self.connexion = connecter(self.chemin)
         self.creer_schema()
 
     def fermer(self) -> None:
@@ -209,7 +220,7 @@ class DepotSQLite:
                     self._audit("facture", facture.numero, "creation_import", facture.model_dump(mode="json"))
             elif type_import == "paiements":
                 cumuls: dict[str, Decimal] = {}
-                factures: dict[str, sqlite3.Row] = {}
+                factures: dict[str, Any] = {}
                 for paiement in lignes:
                     facture = factures.get(paiement.numero_facture)
                     if facture is None:
@@ -245,10 +256,10 @@ class DepotSQLite:
             elif type_import == "flux":
                 for flux in lignes:
                     curseur = self.connexion.execute(
-                        "INSERT INTO flux_prevu(libelle, date_flux, montant) VALUES (?, ?, ?)",
+                        "INSERT INTO flux_prevu(libelle, date_flux, montant) VALUES (?, ?, ?) RETURNING id",
                         (flux.libelle, flux.date_flux.isoformat(), str(flux.montant)),
                     )
-                    self._audit("flux_prevu", str(curseur.lastrowid), "creation_import", flux.model_dump(mode="json"))
+                    self._audit("flux_prevu", str(curseur.fetchone()["id"]), "creation_import", flux.model_dump(mode="json"))
             else:
                 raise ValueError("Type d'import inconnu.")
 
@@ -256,10 +267,10 @@ class DepotSQLite:
         """Ajoute un flux prevu date."""
         with self.connexion:
             curseur = self.connexion.execute(
-                "INSERT INTO flux_prevu(libelle, date_flux, montant) VALUES (?, ?, ?)",
+                "INSERT INTO flux_prevu(libelle, date_flux, montant) VALUES (?, ?, ?) RETURNING id",
                 (flux.libelle, flux.date_flux.isoformat(), str(flux.montant)),
             )
-            self._audit("flux_prevu", str(curseur.lastrowid), "creation", flux.model_dump(mode="json"))
+            self._audit("flux_prevu", str(curseur.fetchone()["id"]), "creation", flux.model_dump(mode="json"))
 
     def annuler_paiement(self, paiement_id: int, motif: str) -> None:
         """Annule sans effacer un paiement et recalcule le statut de la facture."""
@@ -310,9 +321,9 @@ class DepotSQLite:
                 raise ValueError("Le remplacement dépasserait le montant TTC de la facture.")
             self.connexion.execute("INSERT INTO annulation_paiement(paiement_id, motif) VALUES (?, ?)", (paiement_id, "Correction par remplacement"))
             nouveau = self.connexion.execute(
-                "INSERT INTO paiement(facture_numero, date_paiement, montant) VALUES (?, ?, ?)",
+                "INSERT INTO paiement(facture_numero, date_paiement, montant) VALUES (?, ?, ?) RETURNING id",
                 (numero, remplacement.date_paiement.isoformat(), str(remplacement.montant)),
-            ).lastrowid
+            ).fetchone()["id"]
             statut = "payee" if cumul == Decimal(facture["montant_ttc"]) else ("partiellement_payee" if cumul else "impayee")
             self.connexion.execute("UPDATE facture SET statut=? WHERE numero=?", (statut, numero))
             self._audit("paiement", str(paiement_id), "correction", {"remplacement_id": nouveau, "avant": "annulé", "apres": remplacement.model_dump(mode="json")})

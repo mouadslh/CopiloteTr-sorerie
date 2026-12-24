@@ -37,6 +37,7 @@ from flask import (
     send_from_directory,
     session,
 )
+import psycopg
 from lxml.etree import XMLSyntaxError
 from pdfminer.pdfdocument import PDFEncryptionError, PDFPasswordIncorrect, PDFTypeError
 from pdfminer.pdfparser import PDFSyntaxError
@@ -309,6 +310,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     app.config.update(
         SECRET_KEY=os.environ.get("TADBIR_SECRET_KEY") or _cle_locale(dossier_donnees),
         DATA_DIR=dossier_donnees,
+        DATABASE_URL=os.environ.get("TADBIR_DATABASE_URL", "").strip(),
         FRONTEND_DIST=frontend,
         PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
         SESSION_COOKIE_HTTPONLY=True,
@@ -318,7 +320,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     )
     if test_config:
         app.config.update(test_config)
-    registre = RegistreIdentite(app.config["DATA_DIR"])
+    registre = RegistreIdentite(app.config["DATA_DIR"], app.config["DATABASE_URL"])
     registre.initialiser()
     app.extensions["tadbir_registre"] = registre
 
@@ -398,7 +400,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         from datetime import date as date_type
         from app.ingestion.champs import PaiementEntree
 
-        with DepotSQLite(registre.chemin_base_tenant(tenant_id)) as depot:
+        with DepotSQLite(registre, tenant_id) as depot:
             depot.modifier_solde_initial(Decimal("185000.00"), _aujourd_hui())
             clients = [
                 ("008123456789012", "Maroc Bâtiment Conseil", "BTP"),
@@ -466,25 +468,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         ):
             return _erreur("Vérifiez les champs du formulaire et réessayez.", 400, "demo_request_invalid")
 
-        chemin = Path(app.config["DATA_DIR"]) / "demo_requests.sqlite3"
-        with sqlite3.connect(chemin, timeout=10) as connexion:
-            connexion.execute(
-                """CREATE TABLE IF NOT EXISTS demandes_demo (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    nom TEXT NOT NULL,
-                    email TEXT NOT NULL,
-                    entreprise TEXT NOT NULL,
-                    telephone TEXT NOT NULL DEFAULT '',
-                    offre TEXT NOT NULL,
-                    message TEXT NOT NULL DEFAULT '',
-                    cree_le TEXT NOT NULL
-                )"""
-            )
-            connexion.execute(
-                "INSERT INTO demandes_demo (nom,email,entreprise,telephone,offre,message,cree_le) VALUES (?,?,?,?,?,?,?)",
-                (nom, email, entreprise, telephone, offre, message, datetime.now(UTC).isoformat()),
-            )
-        chemin.chmod(0o600)
+        registre.enregistrer_demande_demo(
+            nom=nom, email=email, entreprise=entreprise, telephone=telephone,
+            offre=offre, message=message, cree_le=datetime.now(UTC).isoformat(),
+        )
 
         destinataire = os.environ.get("TADBIR_DEMO_EMAIL", "").strip()
         if destinataire:
@@ -637,7 +624,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 mot_de_passe_temporaire=temporaire,
                 acteur_id=g.account["id"],
             )
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, psycopg.IntegrityError):
             return _erreur("Cet ICE ou cette adresse e-mail est déjà utilisé.", 409, "duplicate_tenant_or_email")
         entreprise = registre.obtenir_entreprise(tenant_id)
         invitation_envoyee = False
@@ -675,7 +662,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.get("/api/workspace/overview")
     @_exiger_role("admin_pme")
     def api_apercu_entreprise() -> Any:
-        with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+        with DepotSQLite(registre, g.account["tenant_id"]) as depot:
             return jsonify(_apercu_entreprise(depot))
 
     @app.get("/api/workspace/history")
@@ -690,7 +677,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             limite = min(30, max(1, int(request.args.get("limit", "8"))))
         except ValueError:
             limite = 8
-        with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+        with DepotSQLite(registre, g.account["tenant_id"]) as depot:
             if type_objet == "tout":
                 lignes = depot.connexion.execute(
                     "SELECT type_objet, identifiant_objet, operation, date_operation, details "
@@ -707,7 +694,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @_exiger_role("admin_pme")
     def api_export_donnees() -> Any:
         """Exporte les données métier d'un seul tenant au format JSON ou CSV."""
-        with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+        with DepotSQLite(registre, g.account["tenant_id"]) as depot:
             tables = {}
             for nom, requete in {
                 "entreprise": "SELECT * FROM entreprise",
@@ -734,20 +721,27 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.get("/api/workspace/backup")
     @_exiger_role("admin_pme")
     def api_sauvegarder_espace() -> Any:
-        """Produit une archive restaurable de la base SQLite de la PME active."""
-        chemin = registre.chemin_base_tenant(g.account["tenant_id"])
+        """Produit une archive JSON des données PostgreSQL du seul tenant connecté."""
         archive = BytesIO()
-        with tempfile.NamedTemporaryFile(dir=app.config["DATA_DIR"], suffix=".sqlite", delete=False) as temporaire:
-            chemin_copie = Path(temporaire.name)
-        try:
-            with sqlite3.connect(chemin) as source, sqlite3.connect(chemin_copie) as copie:
-                source.backup(copie)
-            base = chemin_copie.read_bytes()
-        finally:
-            chemin_copie.unlink(missing_ok=True)
+        with DepotSQLite(registre, g.account["tenant_id"]) as depot:
+            tables = {}
+            for nom, requete in {
+                "entreprise": "SELECT * FROM entreprise",
+                "clients": "SELECT * FROM client",
+                "factures": "SELECT * FROM facture",
+                "paiements": "SELECT * FROM paiement",
+                "flux_previsionnels": "SELECT * FROM flux_prevu",
+                "annulations_factures": "SELECT * FROM annulation_facture",
+                "annulations_paiements": "SELECT * FROM annulation_paiement",
+                "annulations_flux": "SELECT * FROM annulation_flux",
+                "historique": "SELECT * FROM audit ORDER BY id",
+                "parametres_legaux": "SELECT * FROM parametre_legal",
+            }.items():
+                tables[nom] = [dict(row) for row in depot.connexion.execute(requete).fetchall()]
+        base = json.dumps(tables, ensure_ascii=False, indent=2).encode("utf-8")
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zipf:
-            zipf.writestr("tadbir-entreprise.sqlite", base)
-            zipf.writestr("LISEZ-MOI.txt", "Sauvegarde des données de l'espace PME Tadbir. Conservez cette archive dans un emplacement privé.\nRestauration : remplacer la base de l'entreprise après avoir arrêté l'application.\n")
+            zipf.writestr("tadbir-donnees.json", base)
+            zipf.writestr("LISEZ-MOI.txt", "Export logique des données de l'espace PME Tadbir au moment du téléchargement. Cette archive contient les données métier et leur historique.\n")
         archive.seek(0)
         return send_file(archive, mimetype="application/zip", as_attachment=True, download_name=f"tadbir-sauvegarde-{_aujourd_hui().isoformat()}.zip")
 
@@ -760,7 +754,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if not question or len(question) > 1200:
             return _erreur("Saisissez une question de 1 à 1 200 caractères.", 400, "invalid_question")
         try:
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 apercu = _apercu_entreprise(depot)
                 factures = depot.lister_factures()
                 paiements = depot.lister_paiements()
@@ -882,7 +876,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.get("/api/workspace/clients")
     @_exiger_role("admin_pme")
     def api_lister_clients() -> Any:
-        with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+        with DepotSQLite(registre, g.account["tenant_id"]) as depot:
             clients = depot.connexion.execute(
                 "SELECT ice, nom, secteur FROM client ORDER BY nom"
             ).fetchall()
@@ -898,16 +892,16 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if not nom or len(nom) > 200 or not ice.isdigit() or len(ice) != 15:
             return _erreur("Renseignez un nom valide et un ICE de 15 chiffres.", 400, "validation_error")
         try:
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 depot.ajouter_client(ice, nom, secteur)
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, psycopg.IntegrityError):
             return _erreur("Cet ICE figure déjà dans vos clients.", 409, "duplicate_client")
         return jsonify(client={"ice": ice, "nom": nom, "secteur": secteur}), 201
 
     @app.get("/api/workspace/invoices")
     @_exiger_role("admin_pme")
     def api_lister_factures() -> Any:
-        with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+        with DepotSQLite(registre, g.account["tenant_id"]) as depot:
             factures = depot.lister_factures()
         return jsonify(factures=[_json_facture(facture) for facture in factures])
 
@@ -918,7 +912,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         autorises = {"client_nom", "client_ice", "secteur", "date_facture", "montant_ht", "montant_tva", "montant_ttc", "delai_conventionnel_jours"}
         changements = {cle: valeur for cle, valeur in changements.items() if cle in autorises}
         try:
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 depot.modifier_facture(numero, changements)
         except (ValueError, ValidationError) as erreur:
             return _erreur(str(erreur), 400, "invoice_correction_invalid")
@@ -931,7 +925,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if len(motif) < 5 or len(motif) > 500:
             return _erreur("Indiquez un motif d’annulation (5 à 500 caractères).", 400, "cancellation_reason_required")
         try:
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 depot.annuler_facture(numero, motif)
         except ValueError as erreur:
             return _erreur(str(erreur), 404, "invoice_not_found")
@@ -943,7 +937,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         donnees = request.get_json(silent=True) or {}
         ice = str(donnees.get("client_ice", ""))
         try:
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 client = depot.connexion.execute(
                     "SELECT ice, nom, secteur FROM client WHERE ice=?", (ice,)
                 ).fetchone()
@@ -964,7 +958,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     }
                 )
                 depot.ajouter_facture(facture)
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, psycopg.IntegrityError):
             return _erreur("Ce numéro de facture existe déjà dans votre espace.", 409, "duplicate_invoice")
         except ValidationError as erreur:
             return _erreur(str(erreur), 400, "validation_error")
@@ -973,7 +967,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.get("/api/workspace/payments")
     @_exiger_role("admin_pme")
     def api_lister_paiements() -> Any:
-        with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+        with DepotSQLite(registre, g.account["tenant_id"]) as depot:
             lignes = depot.connexion.execute(
                 """SELECT p.id, p.facture_numero, p.date_paiement, p.montant, c.nom AS client_nom
                    FROM paiement p JOIN facture f ON f.numero=p.facture_numero
@@ -988,7 +982,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     def api_creer_paiement() -> Any:
         try:
             paiement = PaiementEntree.model_validate(request.get_json(silent=True) or {})
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 depot.ajouter_paiement(paiement)
         except ValidationError as erreur:
             return _erreur(str(erreur), 400, "validation_error")
@@ -1001,7 +995,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     def api_corriger_paiement(paiement_id: int) -> Any:
         try:
             remplacement = PaiementEntree.model_validate(request.get_json(silent=True) or {})
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 depot.corriger_paiement(paiement_id, remplacement)
         except (ValidationError, ValueError) as erreur:
             return _erreur(str(erreur), 400, "payment_correction_invalid")
@@ -1014,7 +1008,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if len(motif) < 5 or len(motif) > 500:
             return _erreur("Indiquez un motif d’annulation (5 à 500 caractères).", 400, "cancellation_reason_required")
         try:
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 depot.annuler_paiement(paiement_id, motif)
         except ValueError as erreur:
             return _erreur(str(erreur), 404, "payment_not_found")
@@ -1023,7 +1017,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.get("/api/workspace/cashflows")
     @_exiger_role("admin_pme")
     def api_lister_flux() -> Any:
-        with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+        with DepotSQLite(registre, g.account["tenant_id"]) as depot:
             lignes = depot.connexion.execute(
                 "SELECT id, libelle, date_flux, montant FROM flux_prevu WHERE id NOT IN (SELECT flux_id FROM annulation_flux) ORDER BY date_flux, id"
             ).fetchall()
@@ -1037,7 +1031,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             montant = Decimal(str(donnees.get("montant", "")))
             if not montant.is_finite():
                 raise ValueError("Le solde doit être un nombre fini.")
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 depot.modifier_solde_initial(montant, _aujourd_hui())
         except (ArithmeticError, ValueError) as erreur:
             return _erreur(str(erreur) or "Saisissez un montant valide.", 400, "balance_invalid")
@@ -1064,7 +1058,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     mois = mois_absolu % 12 + 1
                     jour = flux.date_flux.replace(year=annee, month=mois, day=min(flux.date_flux.day, calendar.monthrange(annee, mois)[1]))
                 dates.append(jour)
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 for jour in dates:
                     depot.ajouter_flux(flux.model_copy(update={"date_flux": jour}))
         except (ValidationError, ValueError, OverflowError) as erreur:
@@ -1076,7 +1070,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     def api_corriger_flux(flux_id: int) -> Any:
         try:
             flux = FluxPrevuEntree.model_validate(request.get_json(silent=True) or {})
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 depot.modifier_flux(flux_id, flux)
         except (ValidationError, ValueError) as erreur:
             return _erreur(str(erreur), 400, "cashflow_correction_invalid")
@@ -1089,7 +1083,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if len(motif) < 5 or len(motif) > 500:
             return _erreur("Indiquez un motif d’annulation (5 à 500 caractères).", 400, "cancellation_reason_required")
         try:
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 depot.annuler_flux(flux_id, motif)
         except ValueError as erreur:
             return _erreur(str(erreur), 404, "cashflow_not_found")
@@ -1098,7 +1092,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.get("/api/workspace/actions")
     @_exiger_role("admin_pme")
     def api_actions_prioritaires() -> Any:
-        with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+        with DepotSQLite(registre, g.account["tenant_id"]) as depot:
             entreprise = depot.connexion.execute("SELECT solde_initial FROM entreprise WHERE id=1").fetchone()
             factures = depot.lister_factures()
             flux = depot.lister_flux()
@@ -1136,7 +1130,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @_exiger_role("admin_pme")
     def api_courrier_pdf(numero: str) -> Any:
         modele = request.args.get("modele", "rappel_amiable")
-        with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+        with DepotSQLite(registre, g.account["tenant_id"]) as depot:
             factures = {facture.numero: facture for facture in depot.lister_factures()}
             facture = factures.get(numero)
             paiements = depot.connexion.execute(
@@ -1213,7 +1207,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             if not enregistrements:
                 return _erreur("Le fichier ne contient aucune ligne à importer.", 400, "import_empty")
             return jsonify(type=type_import, fichier=secure_filename(fichier.filename), nombre=len(enregistrements), enregistrements=enregistrements)
-        except (BadZipFile, KeyError, OSError, ValueError, ValidationError, XMLSyntaxError, sqlite3.Error) as erreur:
+        except (BadZipFile, KeyError, OSError, ValueError, ValidationError, XMLSyntaxError, sqlite3.Error, psycopg.Error) as erreur:
             return _erreur(str(erreur), 400, "import_invalid")
         finally:
             if chemin_temporaire:
@@ -1230,11 +1224,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         try:
             modele = {"factures": FactureEntree, "paiements": PaiementEntree, "flux": FluxPrevuEntree}[type_import]
             lignes = [modele.model_validate(ligne) for ligne in enregistrements]
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 depot.importer_lignes(type_import, lignes)
         except ValidationError as erreur:
             return _erreur(str(erreur), 400, "import_invalid")
-        except (sqlite3.IntegrityError, ValueError) as erreur:
+        except (sqlite3.IntegrityError, psycopg.IntegrityError, ValueError) as erreur:
             return _erreur(str(erreur), 409, "import_conflict")
         return jsonify(importes=len(lignes), type=type_import), 201
 
@@ -1283,11 +1277,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     def api_confirmer_pdf() -> Any:
         try:
             facture = FactureEntree.model_validate(request.get_json(silent=True) or {})
-            with DepotSQLite(registre.chemin_base_tenant(g.account["tenant_id"])) as depot:
+            with DepotSQLite(registre, g.account["tenant_id"]) as depot:
                 depot.ajouter_facture(facture)
         except ValidationError as erreur:
             return _erreur(str(erreur), 400, "invoice_validation_failed")
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, psycopg.IntegrityError):
             return _erreur("Ce numéro de facture existe déjà dans votre espace.", 409, "duplicate_invoice")
         return jsonify(facture=_json_facture(facture), confirmation_humaine=True), 201
 

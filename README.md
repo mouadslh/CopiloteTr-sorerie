@@ -15,12 +15,13 @@ Tadbir rassemble les données de facturation et les mouvements prévus, calcule 
 - **Interface :** application monopage React 19 + Vite, en français, responsive, avec identité visuelle vert pistache et animations discrètes.
 - **Serveur :** API JSON Flask. Le navigateur appelle l’API en same-origin et le serveur sert le bundle construit dans `frontend/dist`.
 - **Accès :** un administrateur de plateforme crée les comptes des PME. Les utilisateurs PME doivent changer leur mot de passe provisoire à leur première connexion. Les mots de passe sont hachés ; les sessions utilisent un cookie HttpOnly et les écritures sont protégées par jeton CSRF.
-- **Cloisonnement :** registre des identités partagé, mais base SQLite distincte par PME. Les autorisations sont revérifiées côté serveur à chaque requête.
+- **Cloisonnement :** en local, registre SQLite et fichier SQLite distinct par PME. En hébergement, registre partagé dans le schéma `public` de PostgreSQL et schéma PostgreSQL séparé par PME. Flask choisit le backend avec `TADBIR_DATABASE_URL` ; les autorisations restent vérifiées côté serveur à chaque requête.
 - **Moteur :** calculs Python et paramètres légaux versionnés en YAML ; montants décimaux pour éviter les arrondis binaires.
 - **Parcours PME :** gestion des clients et factures, paiements partiels ou complets, solde bancaire actuel, flux entrants/sortants prévus et vue d’ensemble actualisée. Les paiements cumulés ne peuvent dépasser le TTC ; seul le reste dû alimente les prévisions.
 - **Imports, exports et sauvegardes :** CSV, XLSX, UBL et factures PDF avec prévisualisation et validation humaine. Les PDF scannés passent par OCR local si Tesseract et le paquet optionnel sont présents. Depuis Importer, une PME peut télécharger ses factures CSV, un export JSON et une sauvegarde ZIP de sa base dédiée.
 - **Récurrences et corrections :** les flux hebdomadaires, mensuels ou annuels génèrent jusqu’à 36 occurrences planifiées. Factures et flux peuvent être corrigés ; les paiements peuvent être corrigés par remplacement. Factures, paiements et flux peuvent être annulés avec motif sans suppression physique, avec recalcul des projections et journal d’audit.
 - **Invitations et récupération de compte :** l’administrateur crée un compte PME avec un accès temporaire à changer à la première connexion. Les invitations et liens de récupération sont envoyés lorsque le relais SMTP est configuré ; un lien d’invitation expire après 48 heures, un lien de récupération après 30 minutes, et chacun ne s’utilise qu’une fois.
+- **Déploiement Supabase :** PostgreSQL est utilisé lorsque `TADBIR_DATABASE_URL` contient l’URI Supabase Session pooler. Les données locales existantes se transfèrent avec `python -m app.db.migrer_postgres --source data/tadbir` ; le script demande l’URI de façon masquée si la variable d’environnement est absente.
 - **Recommandations et courriers :** actions classées par règles explicites ; trois modèles de courrier exportés en brouillons PDF. Le montant restant dû est utilisé ; le PDF rappelle qu’il doit être relu. Aucun courrier n’est envoyé automatiquement.
 - **Assistant IA :** API OpenRouter, modèle léger gratuit `liquid/lfm-3-1.7b:free` par défaut (configurable). Il explique les indicateurs de l’espace PME et les recommandations déterministes en lecture seule. Il ne modifie pas les données et ne remplace pas une vérification humaine. Un résumé financier est transmis au fournisseur cloud ; les informations du modèle indiquent que les prompts peuvent être conservés et utilisés pour entraîner les modèles Liquid.
 - **Interactions et historique :** scénarios et horizons de projection sélectionnables, graphique animé dont les points ouvrent le détail d’une journée, cartes et lignes ouvrant leurs chiffres associés, fenêtres modales au-dessus de la page et historique d’activité séparé par PME. Les priorités produit se discutent dans le chat ; aucune page « À compléter » n’est imposée dans l’interface.
@@ -73,7 +74,7 @@ Les paramètres et hypothèses métier sont documentés dans [docs/A_VALIDER.md]
 |---|---|
 | [app/legal](app/legal/README.md) | Moteur de règles et paramètres versionnés |
 | [app/ingestion](app/ingestion/README.md) | Validation, imports CSV/XLSX/UBL et extraction PDF |
-| [app/db](app/db/README.md) | Dépôt SQLite et journaux métier |
+| [app/db](app/db/README.md) | Dépôt métier, connexions SQLite/PostgreSQL et migration |
 | [app/payeurs](app/payeurs/README.md) | Profils historiques des payeurs |
 | [app/simulation](app/simulation/README.md) | Projections de trésorerie sur 13 semaines |
 | [app/actions](app/actions/README.md) | Recommandations explicables |
