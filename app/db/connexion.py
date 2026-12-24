@@ -22,6 +22,8 @@ class Ligne(dict[str, Any]):
 
 def _fabrique_ligne(cur: Any) -> Any:
     """Construit le convertisseur de lignes attendu par psycopg 3."""
+    if cur.description is None:
+        return lambda valeurs: valeurs
     noms = tuple(colonne.name for colonne in cur.description)
     return lambda valeurs: Ligne(zip(noms, valeurs))
 
