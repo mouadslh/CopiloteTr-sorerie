@@ -13,4 +13,8 @@ sorties/*
 *.sqlite
 *.db
 data/tadbir/
+.env
+.env.local
+.env.production
+.env.render
 
