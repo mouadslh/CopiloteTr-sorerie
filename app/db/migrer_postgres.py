@@ -51,6 +51,20 @@ def _copier_table(source: sqlite3.Connection, cible: Any, table: str) -> int:
     return len(lignes)
 
 
+def _copier_table_si_absente(source: sqlite3.Connection, cible: Any, table: str) -> int:
+    """Reprend une migration : saute une table complète et refuse une copie partielle."""
+    source_count = int(source.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+    cible_count = int(cible.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+    if cible_count == source_count:
+        return source_count
+    if cible_count:
+        raise RuntimeError(
+            f"La table {cible.schema}.{table} est partiellement copiée "
+            f"({cible_count}/{source_count} lignes). Vérification manuelle nécessaire."
+        )
+    return _copier_table(source, cible, table)
+
+
 def migrer(source_dir: Path, database_url: str) -> None:
     """Copie l'ancien registre et les bases des PME vers une cible vide."""
     fichier_registre = source_dir / "identites.sqlite"
@@ -58,21 +72,26 @@ def migrer(source_dir: Path, database_url: str) -> None:
         raise FileNotFoundError(f"Registre SQLite introuvable : {fichier_registre}")
     registre = RegistreIdentite(source_dir, database_url)
     registre.initialiser()
-    with registre.connecter() as cible:
-        existants = int(cible.execute("SELECT count(*) FROM tenant").fetchone()[0])
-        comptes = int(cible.execute("SELECT count(*) FROM account").fetchone()[0])
-        if existants or comptes:
-            raise RuntimeError("La base Supabase contient déjà des comptes. Migration arrêtée sans modification.")
-
     with sqlite3.connect(fichier_registre) as source:
         source.row_factory = sqlite3.Row
         tables_source = _tables(source)
+        tenants_source = {str(row[0]) for row in source.execute("SELECT id FROM tenant").fetchall()}
+        comptes_source = {str(row[0]) for row in source.execute("SELECT id FROM account").fetchall()}
         with registre.connecter() as cible:
-            for table in ("tenant", "account", "password_reset", "registry_audit", "demandes_demo"):
-                if table in tables_source:
-                    total = _copier_table(source, cible, table)
-                    print(f"Registre : {table} — {total} ligne(s)")
-
+            tenants_cible = {str(row[0]) for row in cible.execute("SELECT id FROM tenant").fetchall()}
+            comptes_cible = {str(row[0]) for row in cible.execute("SELECT id FROM account").fetchall()}
+            if not tenants_cible and not comptes_cible:
+                for table in ("tenant", "account", "password_reset", "registry_audit", "demandes_demo"):
+                    if table in tables_source:
+                        total = _copier_table(source, cible, table)
+                        print(f"Registre : {table} — {total} ligne(s)")
+            elif tenants_cible == tenants_source and comptes_cible == comptes_source:
+                print("Registre : déjà copié, reprise des données PME.")
+            else:
+                raise RuntimeError(
+                    "Le registre Supabase ne correspond pas aux fichiers locaux. "
+                    "Migration arrêtée pour éviter une copie incohérente."
+                )
         tenants = [str(row[0]) for row in source.execute("SELECT id FROM tenant ORDER BY cree_le").fetchall()]
 
     dossier_pme = source_dir / "entreprises"
@@ -81,6 +100,10 @@ def migrer(source_dir: Path, database_url: str) -> None:
         if not fichier.is_file():
             print(f"Ignoré : aucune base SQLite trouvée pour l’entreprise {tenant_id}.")
             continue
+        schema_tenant = registre.schema_tenant(tenant_id)
+        if registre.postgres:
+            with registre.connecter() as connexion:
+                connexion.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema_tenant}"')
         with sqlite3.connect(fichier) as source:
             source.row_factory = sqlite3.Row
             with DepotSQLite(registre, tenant_id) as cible:
@@ -91,8 +114,9 @@ def migrer(source_dir: Path, database_url: str) -> None:
                     "parametre_legal", "action", "audit",
                 ):
                     if table in disponibles:
-                        total = _copier_table(source, cible.connexion, table)
+                        total = _copier_table_si_absente(source, cible.connexion, table)
                         print(f"Entreprise {tenant_id} : {table} — {total} ligne(s)")
+                cible.connexion.commit()
 
     print(f"Migration terminée : {len(tenants)} entreprise(s) traitée(s).")
 
