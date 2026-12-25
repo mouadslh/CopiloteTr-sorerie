@@ -36,11 +36,18 @@ def _copier_table(source: sqlite3.Connection, cible: Any, table: str) -> int:
             tuple(ligne[colonne] for colonne in colonnes),
         )
     if "id" in colonnes:
-        maximum = max(int(ligne["id"]) for ligne in lignes if ligne["id"] is not None)
-        cible.execute(
-            "SELECT setval(pg_get_serial_sequence(?, 'id'), ?, true)",
-            (f"{cible.schema}.{table}", maximum),
-        )
+        ids = [ligne["id"] for ligne in lignes if ligne["id"] is not None]
+        try:
+            maximum = max(int(identifiant) for identifiant in ids)
+        except (TypeError, ValueError):
+            # Les tables tenant/account utilisent des UUID texte, pas des séquences.
+            return len(lignes)
+        sequence = cible.execute(
+            "SELECT pg_get_serial_sequence(?, 'id')",
+            (f"{cible.schema}.{table}",),
+        ).fetchone()[0]
+        if sequence:
+            cible.execute("SELECT setval(?::regclass, ?, true)", (sequence, maximum))
     return len(lignes)
 
 
